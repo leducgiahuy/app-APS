@@ -1,4 +1,5 @@
 import { buildWorkforceForecast,positionKey } from '../../../frontend/src/utils/workforceForecast.js';
+import { pushDailySnapshot } from '../utils/deliveryHistory.js';
 import { updateOperationsJobs } from '../utils/operationsJobs.js';
 import { projectBlueprint } from '../utils/projectBlueprint.js';
 import { DEFAULT_PROJECT_TEMPLATE } from '../utils/defaultProjectTemplate.js';
@@ -25,7 +26,7 @@ const selfBlocked=(user,row)=>user.role!=='admin'&&self(user,row);
 const requireRole=(user,roles)=>ensure(companyAdmin(user.role)||roles.includes(user.role),'Bạn không có quyền thực hiện thao tác này.',403);
 const permission=(ops,actor,key)=>ensure(ruleAllows(key,actor.role,normalizePageAccess(ops.pageAccess),'write'),'Vai trò trên dự án không được phép thực hiện chức năng này.',403);
 function dataFor(db,id){db.delivery ||= {projects:{}};db.delivery.projects ||= {};db.delivery.projects[id] ||= emptyDeliveryProject();return db.delivery.projects[id];}
-function recordProject(db,id){const data=dataFor(db,id);data.revision=(data.revision||0)+1;const metrics=computeDelivery(db,id,data);data.history ||= [];data.history.push({at:new Date().toISOString(),completion:metrics.summary.completion,output:metrics.summary.output,earned:metrics.summary.totalEarned,efficiency:metrics.summary.efficiency,fee:data.settings.contractFee,taskMetrics:metrics.taskMetrics});}
+function recordProject(db,id){const data=dataFor(db,id);data.revision=(data.revision||0)+1;const metrics=computeDelivery(db,id,data);data.history ||= [];pushDailySnapshot(data.history,{at:new Date().toISOString(),completion:metrics.summary.completion,output:metrics.summary.output,earned:metrics.summary.totalEarned,efficiency:metrics.summary.efficiency,fee:data.settings.contractFee,taskMetrics:metrics.taskMetrics});}
 function flowStep(role,label){return {role,label,status:'pending'};}
 function selfSafeSteps(actor,steps){return steps.map(step=>step.role===actor.role?{...step,role:actor.role==='leader'?'manager':actor.role==='manager'?'director':actor.role==='chiefAccountant'?'director':step.role}:step);}
 function expenseFlow(actor,value,params,overBudget){

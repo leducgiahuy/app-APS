@@ -1,4 +1,5 @@
-import { DEFAULT_PROCEDURES } from '../../../frontend/src/utils/deliveryResources.js';
+  import { DEFAULT_PROCEDURES } from '../../../frontend/src/utils/deliveryResources.js';
+import { pushAudit, pushDailySnapshot } from '../utils/deliveryHistory.js';
 import { logDeliveryActivity } from '../utils/activityLog.js';
 import { roleAllows } from '../../../frontend/src/utils/operationsDefaults.js';
 import { ruleAllows } from '../../../frontend/src/utils/rolePermissions.js';
@@ -46,7 +47,7 @@ function confirmBlocks(ctx) {
   return Object.fromEntries(projectDeliveryItems(ctx.db, ctx.projectId).filter(item => !item.isGroup).map(item => [item.id, canEditDeliveryTask(ctx.user, item, ctx.db) ? confirmBlockReason({ viewer: ctx.user, item, record: ctx.data.records?.[item.id] || {}, assigneeRoles: assigneeRolesOf(ctx.db, item) }) : 'Bạn không có quyền với task này.']));
 }
 function response(ctx) {
-  return { confirmBlocks: confirmBlocks(ctx), ...publicDelivery(ctx.data, computeDelivery(ctx.db, ctx.projectId, ctx.data), ctx.user, normalizePageAccess(ctx.db.operations?.pageAccess)), procedures:(ctx.db.operations?.procedures||DEFAULT_PROCEDURES).map(row=>moneyAccess(ctx.user.role)?row:Object.fromEntries(Object.entries(row).filter(([key])=>key!=='fee'))), revision: ctx.data.revision, history: moneyAccess(ctx.user.role)&&roleAllows('hdValue',ctx.user.role) ? ctx.data.history : [] };
+  return { confirmBlocks: confirmBlocks(ctx), ...publicDelivery(ctx.data, computeDelivery(ctx.db, ctx.projectId, ctx.data), ctx.user, normalizePageAccess(ctx.db.operations?.pageAccess)), procedures:(ctx.db.operations?.procedures||DEFAULT_PROCEDURES).map(row=>moneyAccess(ctx.user.role)?row:Object.fromEntries(Object.entries(row).filter(([key])=>key!=='fee'))), revision: ctx.data.revision, history: moneyAccess(ctx.user.role)&&roleAllows('hdValue',ctx.user.role) ? (ctx.data.history||[]).map(({taskMetrics,...entry})=>entry) : [] }; // Trình duyệt chỉ dùng số tổng (biểu đồ, sản lượng tháng); chỉ số từng task (taskMetrics) giữ ở máy chủ cho chốt tháng — gửi kèm làm mỗi lần tải nặng thêm vài MB.
 }
 export function getDeliveryProject(req, res) {
   try {
@@ -324,7 +325,7 @@ export function applyDeliveryMutation(ctx, body) {
     assert(['director', 'admin'].includes(user.role) && text(value.reason), 'Chỉ Giám đốc được mở lại tháng, cần ghi lý do.');
     const close = data.closes.find(entry => entry.id === id); assert(close, 'Không tìm thấy kỳ chốt.'); close.status = 'reopened'; close.reopenReason = text(value.reason); close.reopenedBy = user.email;
   } else throw new Error('Thao tác không hợp lệ.');
-  data.audit.push({ id: randomUUID(), actor: user.email, action: `${action}${taskId ? `:${taskId}` : ''}`, at: new Date().toISOString(), before:auditBefore, after:structuredClone(data.records) });
+  pushAudit(data.audit, { id: randomUUID(), actor: user.email, action: `${action}${taskId ? `:${taskId}` : ''}`, at: new Date().toISOString(), before:auditBefore, after:structuredClone(data.records) });
   let metrics = computeDelivery(db, projectId, data);
   let completionChanged = false;
   for (const [taskId, record] of Object.entries(data.records)) {
@@ -337,7 +338,7 @@ export function applyDeliveryMutation(ctx, body) {
   }
   // Hoàn thành/mở lại đổi Công TT nên tính lại số liệu trước khi lưu lịch sử.
   if (completionChanged) metrics = computeDelivery(db, projectId, data);
-  data.history.push({ at: new Date().toISOString(), output: metrics.summary.output, completion: metrics.summary.completion, earned: metrics.summary.totalEarned, taskMetrics:metrics.taskMetrics, fee: data.settings.contractFee, efficiency: metrics.summary.efficiency });
+  pushDailySnapshot(data.history, { at: new Date().toISOString(), output: metrics.summary.output, completion: metrics.summary.completion, earned: metrics.summary.totalEarned, taskMetrics:metrics.taskMetrics, fee: data.settings.contractFee, efficiency: metrics.summary.efficiency });
   for (const milestone of metrics.milestones) { const saved = data.milestones.find(entry => entry.id === milestone.id); if (milestone.met && !saved.metOn) saved.metOn = milestone.metOn; else if (!milestone.met) saved.metOn = ''; }
   data.revision++;
 }
