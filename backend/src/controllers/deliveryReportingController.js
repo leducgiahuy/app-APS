@@ -34,7 +34,7 @@ export function deliveryReporting(req, res) {
   try {
     const user = req.deliveryUser;
     if (!moneyAccess(user.role)) return res.status(403).json({ message: 'Bạn không có quyền xem báo cáo sản lượng.' });
-    const db = structuredClone(readDb());
+    const db = readDb();
     const store = deliveryStore(db);
     const source = req.method === 'GET' ? req.query : req.body;
     const year = Number(source.year);

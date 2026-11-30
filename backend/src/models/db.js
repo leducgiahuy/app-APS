@@ -9,6 +9,7 @@ import { clearStaleTaskSelections, resetNeverStartedTasks } from '../utils/taskS
 import { structureFlatWbs } from '../../../frontend/src/utils/wbsStructure.js';
 import { removeOrphanRecords } from '../utils/deletionCleanup.js';
 import { dropRetiredOperations } from '../utils/operationsStore.js';
+import { compactDeliveryLogs } from '../utils/deliveryHistory.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -17,6 +18,9 @@ const DEFAULT_DATA_ROOT = process.env.LOCALAPPDATA || process.env.XDG_DATA_HOME 
 const DB_FILE = path.resolve(process.env.APS_DB_PATH || path.join(DEFAULT_DATA_ROOT, 'APS Project Manager', 'db.json'));
 
 let cachedDb = null;
+// Dấu file (thời điểm sửa + kích thước) ứng với cachedDb: file bị thay từ ngoài (đồng bộ, khôi phục) thì đọc lại.
+let cachedStamp = '';
+const fileStamp = () => { try { const stat = fs.statSync(DB_FILE); return `${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}`; } catch { return ''; } };
 const SEED_FILE = path.join(__dirname, '../../data/seed.json');
 
 /** Bản sao lưu hằng ngày mới nhất còn đọc được (backups/db-YYYY-MM-DD.json), hoặc null. */
@@ -33,8 +37,22 @@ function latestValidBackup() {
   return null;
 }
 
-// Đọc dữ liệu từ file db.json (có cache bộ nhớ & dự phòng seed.json an toàn)
+/**
+ * Dữ liệu dùng chung trong bộ nhớ — CHỈ ĐỌC, không được sửa (dùng cho kiểm tra đăng nhập / quyền và các trang hỏi định kỳ).
+ * Trước đây mỗi lần đọc đều phân tích lại cả file (vài trăm ms mỗi lần, nhiều lần mỗi yêu cầu) làm máy chủ quá tải.
+ */
+export function readDbView() {
+  if (cachedDb && cachedStamp && cachedStamp === fileStamp()) return cachedDb;
+  return loadDb();
+}
+
+/** Bản riêng của dữ liệu, sửa thoải mái rồi writeDb (như trước đây). */
 export function readDb() {
+  return structuredClone(readDbView());
+}
+
+// Đọc dữ liệu từ file db.json (có cache bộ nhớ & dự phòng seed.json an toàn)
+function loadDb() {
   try {
     // Migrate existing installations once before reading the new external path.
     if (!fs.existsSync(DB_FILE) && path.resolve(DB_FILE) !== path.resolve(LEGACY_DB_FILE) && fs.existsSync(LEGACY_DB_FILE)) {
@@ -44,6 +62,7 @@ export function readDb() {
     }
 
     if (fs.existsSync(DB_FILE)) {
+      const stamp = fileStamp();
       const raw = fs.readFileSync(DB_FILE, 'utf-8');
       if (raw && raw.trim().length > 10) {
         const parsed = JSON.parse(raw);
@@ -60,8 +79,11 @@ export function readDb() {
           const orphansChanged = removeOrphanRecords(parsed);
           // Dữ liệu của các trang đã bỏ (danh sách trong operationsStore.js) không giữ lại trong db.
           const retiredChanged = dropRetiredOperations(parsed);
-          if (assignmentsChanged || codesChanged || schedulesChanged || statusesChanged || selectionsChanged || wbsChanged || orphansChanged || retiredChanged) writeDb(parsed);
+          // Nhật ký / lịch sử Tiến độ cũ còn chép toàn bộ: thu gọn một lần (xem deliveryHistory.js).
+          const logsChanged = compactDeliveryLogs(parsed);
+          if ((assignmentsChanged || codesChanged || schedulesChanged || statusesChanged || selectionsChanged || wbsChanged || orphansChanged || retiredChanged || logsChanged) && writeDb(parsed)) return cachedDb;
           cachedDb = parsed;
+          cachedStamp = stamp;
           return parsed;
         }
       }
@@ -83,7 +105,7 @@ export function readDb() {
       if (fs.existsSync(DB_FILE)) fs.copyFileSync(DB_FILE, `${DB_FILE}.corrupt-${Date.now()}`);
       console.error(`db.json không đọc được, dùng bản sao lưu ${backup.name}`);
       writeDb(backup.data);
-      return backup.data;
+      return cachedDb || backup.data;
     } catch (backupErr) {
       console.error('Lỗi khi nạp bản sao lưu:', backupErr.message);
     }
@@ -105,6 +127,7 @@ export function readDb() {
       cachedDb = seedObj;
       fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
       fs.writeFileSync(DB_FILE, JSON.stringify(seedObj, null, 2), 'utf-8');
+      cachedStamp = fileStamp();
       return seedObj;
     }
   } catch (seedErr) {
@@ -130,7 +153,6 @@ export function writeDb(data) {
     structureFlatWbs(data);
     removeOrphanRecords(data);
     dropRetiredOperations(data);
-    cachedDb = data;
     fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
     const backupDir=path.join(path.dirname(DB_FILE),'backups'),day=new Date(Date.now()+7*3600000).toISOString().slice(0,10),backupFile=path.join(backupDir,`db-${day}.json`);
     if(fs.existsSync(DB_FILE)&&!fs.existsSync(backupFile)){
@@ -139,7 +161,11 @@ export function writeDb(data) {
       for(const name of backups.slice(0,Math.max(0,backups.length-30)))fs.unlinkSync(path.join(backupDir,name));
     }
     // Ghi không thụt lề: file nhỏ khoảng một nửa, đọc / ghi nhanh hơn (dữ liệu y hệt).
-    const temporary=`${DB_FILE}.tmp`;fs.writeFileSync(temporary,JSON.stringify(data),'utf-8');fs.renameSync(temporary,DB_FILE);
+    const text=JSON.stringify(data);
+    const temporary=`${DB_FILE}.tmp`;fs.writeFileSync(temporary,text,'utf-8');fs.renameSync(temporary,DB_FILE);
+    // Bộ nhớ đệm là bản riêng đúng như file vừa ghi (người gọi có sửa tiếp đối tượng của mình cũng không lệch).
+    cachedDb = JSON.parse(text);
+    cachedStamp = fileStamp();
     return true;
   } catch (error) {
     console.error('Lỗi khi ghi file db.json:', error.message);

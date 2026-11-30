@@ -3,6 +3,7 @@ import { deliveryApi } from '../gantt/deliveryApi';
 import DeliveryResourceEditor from '../gantt/DeliveryResourceEditor';
 import './OperationsPage.css';
 import '../gantt/DeliveryPage.css';
+import { pollWhileVisible } from '../../utils/polling.js';
 export const num=value=>value==null?'—':Number(value).toLocaleString('vi-VN',{maximumFractionDigits:1});
 export const vnd=value=>value==null?'—':`${Number(value).toLocaleString('vi-VN')} đ`;
 export const million=value=>value==null?'—':num(value/1e6);
@@ -14,7 +15,7 @@ export function useOperations(query) {
  const ref=useRef(null),sequence=useRef(0),busy=useRef(false),[previewUsers,setPreviewUsers]=useState([]),[mutationVersion,setMutationVersion]=useState(0);
  useLayoutEffect(()=>{ref.current=data;},[data]);
  const load=useCallback(async(quiet=false)=>{const n=++sequence.current;if(!quiet)setLoading(true);try{const response=await deliveryApi.operations(JSON.parse(key));if(n===sequence.current){setData(response.data);setError('');if(response.data.previewUsers?.length)setPreviewUsers(response.data.previewUsers);}}catch(err){if(n===sequence.current)setError(err.message);}finally{if(n===sequence.current)setLoading(false);}},[key]);
- useEffect(()=>{const activeSequence=sequence;load();const refresh=()=>{if(!busy.current)load(true);},timer=setInterval(refresh,30000);window.addEventListener('focus',refresh);return()=>{activeSequence.current+=1;clearInterval(timer);window.removeEventListener('focus',refresh);};},[load]);
+ useEffect(()=>{const activeSequence=sequence;load();const refresh=()=>{if(!busy.current)load(true);},stopPolling=pollWhileVisible(refresh);window.addEventListener('focus',refresh);return()=>{activeSequence.current+=1;stopPolling();window.removeEventListener('focus',refresh);};},[load]);
  const mutate=async(action,value={},id,projectId=query.projectId)=>{
   if(busy.current)throw new Error('Đang lưu thao tác trước.');if(data?.readOnly)throw new Error('Đang xem thử: chỉ đọc.');busy.current=true;setSaving(true);sequence.current++;
   try{const response=await deliveryApi.mutateOperations({revision:ref.current.revision,action,value,id,projectId,query});ref.current=response.data;setData(response.data);setMutationVersion(n=>n+1);setError('');return response.data;}

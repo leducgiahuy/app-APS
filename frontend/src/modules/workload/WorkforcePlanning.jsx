@@ -6,6 +6,7 @@ import { useApp } from '../../context/AppContext';
 import ModalOverlay from '../../components/layout/ModalOverlay';
 import { buildWorkforceForecast, dateDifference, dateKey, employeePosition, positionKey, RECRUITMENT_STAGES } from '../../utils/workforceForecast';
 import './WorkforcePlanning.css';
+import { pollWhileVisible } from '../../utils/polling.js';
 
 const number = value => Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: 1 });
 const displayDate = value => value ? value.split('-').reverse().join('/') : '—';
@@ -97,8 +98,8 @@ export default function WorkforcePlanning({ search, view = 'position' }) {
     const refresh = () => api.getWorkforcePlan().then(response => { if (active) { setPlan(response.data); setError(''); } }).catch(error => { if (active) setError(error.message); }).finally(() => { if (active) setLoading(false); });
     refresh();
     window.addEventListener('focus', refresh);
-    const timer = setInterval(refresh, 30000);
-    return () => { active = false; clearInterval(timer); window.removeEventListener('focus', refresh); };
+    const stopPolling = pollWhileVisible(refresh);
+    return () => { active = false; stopPolling(); window.removeEventListener('focus', refresh); };
   }, []);
   const forecast = useMemo(() => buildWorkforceForecast({ employees, tasks, ganttItems, projects, plan, now: new Date(`${today}T12:00:00`) }), [employees, tasks, ganttItems, projects, plan, today]);
   const matches = row => positionKey(`${row.name} ${row.employees?.map(employee => `${employee.name} ${employee.code} ${employee.team}`).join(' ')}`).includes(positionKey(search));

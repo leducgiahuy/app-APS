@@ -1,4 +1,4 @@
-import { readDb } from '../models/db.js';
+import { readDb, readDbView } from '../models/db.js';
 import { projectActor } from './operationsStore.js';
 import { permissionsFor } from '../../../frontend/src/utils/rolePermissions.js';
 import { normalizePageAccess } from '../../../frontend/src/utils/pageAccess.js';
@@ -13,7 +13,7 @@ export function deny(res, message) {
 }
 
 /** Người thao tác + cờ quyền trên dự án; null khi tài khoản không có vai trò trên dự án đó. */
-export function accessFor(req, projectId, db = readDb()) {
+export function accessFor(req, projectId, db = readDbView()) {
   const companyUser = req.deliveryCompanyUser || req.deliveryUser;
   if (!companyUser) return null;
   const actor = projectId ? projectActor(db, companyUser, projectId) : req.deliveryUser;

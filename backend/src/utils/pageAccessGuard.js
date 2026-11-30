@@ -1,4 +1,4 @@
-import { readDb } from '../models/db.js';
+import { readDb, readDbView } from '../models/db.js';
 import { normalizePageAccess, pageAccessAllows, PAGE_ACCESS_ITEMS } from '../../../frontend/src/utils/pageAccess.js';
 
 // Áp ma trận "Trang & mục" ở máy chủ: mỗi yêu cầu được đối chiếu với mục mà nó phục vụ.
@@ -65,7 +65,7 @@ export function requiredPageAccess(method, path, body = {}) {
 const label = key => PAGE_ACCESS_ITEMS.find(entry => entry.key === key)?.label || key;
 
 /** Gọi sau khi đã xác thực người dùng (req.deliveryCompanyUser). */
-export function enforcePageAccess(req, res, next, db = readDb()) {
+export function enforcePageAccess(req, res, next, db = readDbView()) {
   const role = req.deliveryCompanyUser?.role;
   if (!role || role === 'admin') return next();
   const rule = requiredPageAccess(req.method, req.path, req.body);
@@ -83,7 +83,7 @@ export function enforcePageAccess(req, res, next, db = readDb()) {
 
 /** GET /delivery/page-access: vai trò hiện tại và ma trận đã chuẩn hóa để giao diện ẩn / hiện ngay. */
 export function getPageAccess(req, res) {
-  const db = readDb();
+  const db = readDbView();
   // profileSavedAt: mốc lưu hồ sơ gần nhất, để trình duyệt biết khi nào cần tải lại hồ sơ tài khoản.
   return res.json({ success: true, data: { role: req.deliveryCompanyUser?.role || '', access: normalizePageAccess(db.operations?.pageAccess), profileSavedAt: req.deliveryCompanyUser?.profileSavedAt || '' } });
 }

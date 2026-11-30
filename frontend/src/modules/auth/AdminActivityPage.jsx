@@ -3,6 +3,7 @@ import { Activity, Download, Search, Trash2 } from 'lucide-react';
 import { clearActivityLog, clearSharedActivityLog, fetchSharedActivityLog, getActivityLog, getCurrentUser, getUsers, recordActivity } from './authSession';
 import './AdminActivityPage.css';
 import { useCanEdit } from '../../components/AccessScope';
+import { pollWhileVisible } from '../../utils/polling.js';
 
 // Thao tác ghi từ trình duyệt → [nhãn, nhóm]. Thao tác do máy chủ ghi (trang Dự án, Công ty, giờ công, tài chính…)
 // mang sẵn `label` + `category`. Đăng nhập / đăng xuất, điểm danh, đổi thứ tự… không phải thay đổi quan trọng nên không hiện.
@@ -77,10 +78,10 @@ export default function AdminActivityPage() {
     };
     window.addEventListener('storage', refresh);
     refresh();
-    const timer = window.setInterval(refresh, 5000);
+    const stopPolling = pollWhileVisible(refresh, 30000);
     return () => {
       window.removeEventListener('storage', refresh);
-      window.clearInterval(timer);
+      stopPolling();
     };
   }, []);
 

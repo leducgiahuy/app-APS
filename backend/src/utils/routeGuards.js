@@ -1,4 +1,4 @@
-import { readDb } from '../models/db.js';
+import { readDb, readDbView } from '../models/db.js';
 import { accessFor, assignedToActor, deny, isOwnEmployee } from './permissionGuard.js';
 
 /**
@@ -37,12 +37,12 @@ export function guardCreateGantt(req, res, next) {
   return ganttAccess(req, res, next, req.body?.projectId, { ...req.body, title: true });
 }
 export function guardUpdateGantt(req, res, next) {
-  const item = (readDb().ganttItems || []).find(row => row.id === req.params.id);
+  const item = (readDbView().ganttItems || []).find(row => row.id === req.params.id);
   if (!item) return next();
   return ganttAccess(req, res, next, item.projectId, req.body);
 }
 export function guardScheduleGantt(req, res, next) {
-  const item = (readDb().ganttItems || []).find(row => row.id === req.params.id);
+  const item = (readDbView().ganttItems || []).find(row => row.id === req.params.id);
   if (!item) return next();
   return ganttAccess(req, res, next, item.projectId, { schedule: true });
 }
@@ -55,14 +55,14 @@ export function guardCreateTask(req, res, next) {
   return access.perms.assignTasks ? next() : deny(res, 'Chỉ Leader được tạo và phân công task.');
 }
 export function guardDeleteTask(req, res, next) {
-  const task = (readDb().tasks || []).find(row => row.id === req.params.id);
+  const task = (readDbView().tasks || []).find(row => row.id === req.params.id);
   if (!task) return next();
   const access = accessFor(req, task.projectId);
   if (!access) return deny(res, NO_PROJECT_ROLE);
   return access.perms.assignTasks ? next() : deny(res, 'Chỉ Leader được xóa task đã phân công.');
 }
 export function guardUpdateTask(req, res, next) {
-  const task = (readDb().tasks || []).find(row => row.id === req.params.id);
+  const task = (readDbView().tasks || []).find(row => row.id === req.params.id);
   if (!task) return next();
   const access = accessFor(req, task.projectId);
   if (!access) return deny(res, NO_PROJECT_ROLE);
@@ -110,7 +110,7 @@ export function guardCreateOvertime(req, res, next) {
   return next();
 }
 export function guardReviewOvertime(req, res, next) {
-  const overtime = (readDb().overtimes || []).find(row => row.id === req.params.id);
+  const overtime = (readDbView().overtimes || []).find(row => row.id === req.params.id);
   if (!overtime) return next();
   const access = accessFor(req);
   if (!access?.perms.approveOvertime) return deny(res, 'Chỉ Leader, QL cấp trung hoặc Giám đốc được duyệt làm thêm giờ.');
@@ -118,7 +118,7 @@ export function guardReviewOvertime(req, res, next) {
   return next();
 }
 export function guardDeleteOvertime(req, res, next) {
-  const overtime = (readDb().overtimes || []).find(row => row.id === req.params.id);
+  const overtime = (readDbView().overtimes || []).find(row => row.id === req.params.id);
   if (!overtime) return next();
   if (accessFor(req)?.perms.approveOvertime) return next();
   if (overtime.status === 'pending' && isOwnEmployee(req, overtime.employeeId)) return next();

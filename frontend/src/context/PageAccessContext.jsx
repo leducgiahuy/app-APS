@@ -2,12 +2,12 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { deliveryApi } from '../modules/gantt/deliveryApi';
 import { applyServerProfile, getCurrentUser } from '../modules/auth/authSession';
 import { pageAccessAllows, pageVisible, PAGE_ACCESS_TREE } from '../utils/pageAccess';
+import { pollWhileVisible } from '../utils/polling.js';
 
 // Quyền xem trang / mục của người đang đăng nhập theo ma trận "Trang & mục".
 // Lấy lại mỗi 10 giây, khi quay lại cửa sổ và ngay khi ma trận vừa được lưu, nên Giám đốc đổi quyền
 // hay đổi vai trò của một người thì giao diện của người đó đổi theo mà không cần đăng nhập lại.
 // Máy chủ vẫn tự kiểm tra từng yêu cầu; phần này chỉ để ẩn / hiện cho đúng.
-const POLL_MS = 10000;
 const CHANGED_EVENT = 'aps:page-access-changed';
 
 const ALLOW_ALL = { ready: false, role: '', canSee: () => true, canEdit: () => true, pageVisible: () => true, visiblePages: PAGE_ACCESS_TREE.map(page => page.key), refresh: () => {} };
@@ -32,11 +32,11 @@ export function PageAccessProvider({ children }) {
   }, []);
   useEffect(() => {
     load();
-    const timer = window.setInterval(load, POLL_MS);
+    const stopPolling = pollWhileVisible(load);
     const reload = () => load();
     window.addEventListener('focus', reload);
     window.addEventListener(CHANGED_EVENT, reload);
-    return () => { window.clearInterval(timer); window.removeEventListener('focus', reload); window.removeEventListener(CHANGED_EVENT, reload); };
+    return () => { stopPolling(); window.removeEventListener('focus', reload); window.removeEventListener(CHANGED_EVENT, reload); };
   }, [load]);
   const value = useMemo(() => {
     // Chưa tải xong (hoặc Admin): không ẩn gì để tránh màn hình trống; máy chủ vẫn kiểm tra.

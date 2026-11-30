@@ -15,7 +15,7 @@ export function executiveReport(req, res) {
   try {
     const month = req.method === 'GET' ? req.query.month : req.body.month;
     ensure(validMonth(month), 'Tháng báo cáo không hợp lệ.');
-    const db = structuredClone(readDb());
+    const db = readDb();
     if (req.method === 'PATCH') {
       const user = req.deliveryUser;
       if (!['director', 'admin', 'accountant', 'chiefAccountant'].includes(user.role)) return res.status(403).json({ message: 'Chỉ Giám đốc / kế toán được cập nhật dữ liệu điều hành.' });

@@ -3,7 +3,7 @@ import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypt
 import { projectActor } from './operationsStore.js';
 import { enforcePageAccess } from './pageAccessGuard.js';
 import { profileFields, rememberCatalogValues } from './accountProfile.js';
-import { readDb, writeDb } from '../models/db.js';
+import { readDb, readDbView, writeDb } from '../models/db.js';
 import { DELIVERY_ROLES, managingRole, moneyAccess } from '../../../frontend/src/utils/deliveryMetrics.js';
 import { canEditProgressTask, maskDeliveryFinance } from '../../../frontend/src/utils/deliveryView.js';
 import { permissionsFor } from '../../../frontend/src/utils/rolePermissions.js';
@@ -62,10 +62,12 @@ export function deliveryChangePassword(req, res) {
 export function requireDeliveryUser(req, res, next) {
   const token = req.headers.authorization?.replace(/^Bearer /, '') || '';
   if (!/^[0-9a-f]{64}$/.test(token)) return res.status(401).json({ message: 'Cần đăng nhập để truy cập dữ liệu Tiến độ.' });
-  const db = readDb(); const store = deliveryStore(db);
-  const session = store.sessions.find(item => item.hash === tokenHash(token) && item.expiresAt > Date.now());
-  const user = session && store.users.find(item => item.email === session.email && !item.disabled);
-  if (!user) return res.status(401).json({ message: 'Phiên Tiến độ đã hết hạn hoặc quyền đã bị thu hồi.' });
+  const db = readDbView(); const store = db.delivery || {};
+  const session = (store.sessions || []).find(item => item.hash === tokenHash(token) && item.expiresAt > Date.now());
+  const found = session && (store.users || []).find(item => item.email === session.email && !item.disabled);
+  if (!found) return res.status(401).json({ message: 'Phiên Tiến độ đã hết hạn hoặc quyền đã bị thu hồi.' });
+  // Bản riêng của tài khoản: dữ liệu dùng chung chỉ đọc, các bước sau có sửa req.deliveryUser cũng không ảnh hưởng.
+  const user = structuredClone(found);
   const effective = projectActor(db, user, req.params.projectId);
   if (!effective) return res.status(403).json({ message: 'Bạn không có vai trò trên dự án này.' });
   req.deliveryUser = effective; req.deliveryCompanyUser = user; req.deliverySessionHash = session.hash;
@@ -75,7 +77,7 @@ export function requireDeliveryUser(req, res, next) {
 export const safeUser = ({ hash, salt, ...user }) => user;
 /** Mở lại web (F5): trình duyệt gửi mã phiên đã lưu để lấy lại tài khoản, không cần gửi mật khẩu. */
 export function deliverySessionInfo(req, res) {
-  const session = deliveryStore(readDb()).sessions.find(item => item.hash === req.deliverySessionHash);
+  const session = (readDbView().delivery?.sessions || []).find(item => item.hash === req.deliverySessionHash);
   return res.json({ success: true, data: { user: safeUser(req.deliveryCompanyUser), expiresAt: session?.expiresAt || 0 } });
 }
 /** Đăng xuất: hủy mã phiên trên máy chủ để mã còn lưu trên máy dùng chung không dùng lại được. */

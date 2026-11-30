@@ -6,6 +6,7 @@ import { deliveryApi } from '../gantt/deliveryApi';
 import { monthFillPercent } from '../../utils/monthCapacity';
 import { summarizePortfolioWork, summarizeProjectWork, varianceTone } from '../../utils/deliveryMetrics';
 import './DirectorOverviewPage.css';
+import { pollWhileVisible } from '../../utils/polling.js';
 
 const number = value => value == null || !Number.isFinite(Number(value))
   ? '—'
@@ -85,9 +86,9 @@ export default function DirectorOverviewPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
     const refresh = () => load(true);
-    const timer = window.setInterval(refresh, 30000);
+    const stopPolling = pollWhileVisible(refresh);
     window.addEventListener('focus', refresh);
-    return () => { generation.current += 1; window.clearInterval(timer); window.removeEventListener('focus', refresh); };
+    return () => { generation.current += 1; stopPolling(); window.removeEventListener('focus', refresh); };
   }, [load, projects, tasks, ganttItems, employees]);
 
   // Ai xem được trang do ma trận Trang & mục quyết định (máy chủ cũng chặn theo cùng ma trận).

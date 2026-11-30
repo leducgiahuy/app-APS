@@ -4,7 +4,7 @@ import { updateOperationsJobs } from '../utils/operationsJobs.js';
 import { projectBlueprint } from '../utils/projectBlueprint.js';
 import { DEFAULT_PROJECT_TEMPLATE } from '../utils/defaultProjectTemplate.js';
 import { randomUUID } from 'node:crypto';
-import { readDb,writeDb } from '../models/db.js';
+import { readDb,readDbView,writeDb } from '../models/db.js';
 import { logOperationsActivity } from '../utils/activityLog.js';
 import { operations,projectActor,stamp } from '../utils/operationsStore.js';
 import { allSheets,operationsReport,canReviewSheet,sheetFlags,vietnamDay,addDate,monday,sumBy } from '../utils/operationsReports.js';
@@ -53,11 +53,11 @@ function approveStep(user,row,decision,reason){
  Object.assign(row,stamp(user));return step;
 }
 export function getOperations(req,res){try{const db=readDb(),actual=req.deliveryUser;let user=actual;const previewUsers=companyAdmin(actual.role)?(db.delivery?.users||[]).filter(row=>!row.disabled).map(({email,name,role})=>({email,name,role})):[];if(req.query.asUser){ensure(companyAdmin(actual.role),'Không được xem thử tài khoản khác.',403);user=db.delivery.users.find(row=>row.email===req.query.asUser&&!row.disabled);ensure(user,'Tài khoản xem thử không tồn tại.');}return res.json({success:true,data:{...operationsReport(db,user,req.query),readOnly:Boolean(req.query.asUser&&req.query.asUser!==actual.email),previewUsers}});}catch(error){return res.status(error.status||400).json({message:error.message});}}
-export function getOperationsNotifications(req,res){const ops=operations(readDb());return res.json({success:true,data:{revision:ops.revision,notifications:ops.notifications.filter(n=>n.email===req.deliveryUser.email).slice(-100).reverse()}});}
+export function getOperationsNotifications(req,res){const ops=operations(readDbView());return res.json({success:true,data:{revision:ops.revision,notifications:ops.notifications.filter(n=>n.email===req.deliveryUser.email).slice(-100).reverse()}});}
 export function previewProject(req,res){try{const db=readDb(),user=req.deliveryUser;requireRole(user,['manager']);permission(operations(db),user,'newProject');return res.json({success:true,data:projectBlueprint(db,req.body,user)});}catch(error){return res.status(error.status||400).json({message:error.message});}}
 export function mutateOperations(req,res){
  try {
-  const db=structuredClone(readDb()),ops=operations(db),user=req.deliveryUser;
+  const db=readDb(),ops=operations(db),user=req.deliveryUser;
   const {action,value={},id,projectId,revision,query={}}=req.body || {};
   ensure(revision===ops.revision,'Dữ liệu vừa thay đổi. Tải lại trước khi lưu.',409);
   ensure(!query.asUser||query.asUser===user.email,'Chế độ xem thử chỉ đọc.',403);

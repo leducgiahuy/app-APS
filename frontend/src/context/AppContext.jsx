@@ -7,6 +7,7 @@ import { accountForEmployee } from '../modules/auth/accountEmployeeSync';
 import { PageAccessProvider, usePageAccess } from './PageAccessContext';
 import { isLunchTime, vnDateKey } from '../utils/workSchedule';
 import { isOvertimeShift } from '../utils/shift';
+import { pollWhileVisible } from '../utils/polling.js';
 
 const AppContext = createContext();
 // Tách khỏi AppContext để mỗi tích tắc đồng hồ hay mỗi lần thu/mở menu không bắt mọi trang vẽ lại
@@ -244,7 +245,7 @@ function AppStateProvider({ children }) {
   // automatic check-out as soon as each employee reaches their daily hours.
   useEffect(() => {
     if (!employees.some(employee => employee.isOnSite && employee.checkInAt)) return undefined;
-    const timer = setInterval(async () => {
+    const stopPolling = pollWhileVisible(async () => {
       try {
         const response = await api.getEmployees();
         // Lần hỏi định kỳ thường không có gì đổi: giữ nguyên mảng cũ để các trang không vẽ lại vô ích.
@@ -256,8 +257,8 @@ function AppStateProvider({ children }) {
       } catch (error) {
         console.warn('Không thể đồng bộ trạng thái ca làm:', error.message);
       }
-    }, 15000);
-    return () => clearInterval(timer);
+    });
+    return stopPolling;
   }, [employees]);
 
   // Hành động: Chuyển trạng thái điểm danh nhân sự (On-site / Vắng mặt)

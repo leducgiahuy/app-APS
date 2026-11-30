@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { deliveryApi } from './deliveryApi';
+import { pollWhileVisible } from '../../utils/polling.js';
 
 export function useProjectDelivery(projectId, onSharedDataChange) {
   const [snapshot, setSnapshot] = useState(null);
@@ -31,10 +32,10 @@ export function useProjectDelivery(projectId, onSharedDataChange) {
   useEffect(() => {
     const activeSequence = sequence;
     refresh();
-    const timer = setInterval(refresh, 30000);
+    const stopPolling = pollWhileVisible(refresh);
     window.addEventListener('focus', refresh);
     return () => {
-      clearInterval(timer);
+      stopPolling();
       window.removeEventListener('focus', refresh);
       activeSequence.current += 1;
     };

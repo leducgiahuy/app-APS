@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { readDb, writeDb } from '../models/db.js';
+import { readDb, readDbView, writeDb } from '../models/db.js';
 import { positionKey, RECRUITMENT_STAGES, buildWorkforceForecast } from '../../../frontend/src/utils/workforceForecast.js';
 
 export const emptyWorkforcePlan = () => ({ demands: [], settings: [], recruitments: [], taskRoles: [] });
@@ -46,7 +46,7 @@ export function workforceMutation(existing, body) {
 }
 
 export function getWorkforcePlan(req, res) {
-  return res.json({ success: true, data: { ...emptyWorkforcePlan(), ...readDb().workforcePlan } });
+  return res.json({ success: true, data: { ...emptyWorkforcePlan(), ...readDbView().workforcePlan } });
 }
 export function updateWorkforcePlan(req, res) {
   const db = readDb();

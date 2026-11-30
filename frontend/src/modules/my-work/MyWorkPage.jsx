@@ -9,6 +9,7 @@ import { localDateKey, matchesEmployee } from '../../utils/shift';
 import { buildMyWorkItems, compareMyWorkItems, myWorkSummary } from './myWork';
 import './MyWorkPage.css';
 import { useCanEdit } from '../../components/AccessScope';
+import { pollWhileVisible } from '../../utils/polling.js';
 
 // Ngày bắt đầu của chính người dùng: ưu tiên khoảng phân công riêng, sau đó mới tới ngày của task.
 function assignmentStartFor(task, employee) {
@@ -42,8 +43,8 @@ export default function MyWorkPage() {
       .then(response => { if (active) setWorkflow(response.data || { revision: 0, notifications: [] }); })
       .catch(() => {});
     load();
-    const timer = window.setInterval(load, 60000);
-    return () => { active = false; window.clearInterval(timer); };
+    const stopPolling = pollWhileVisible(load);
+    return () => { active = false; stopPolling(); };
   }, []);
   const items = useMemo(() => {
     const workflowItems = (workflow.notifications || []).map(notification => {

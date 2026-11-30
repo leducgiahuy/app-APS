@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
-import { readDb, writeDb } from '../models/db.js';
+import { readDb, readDbView, writeDb } from '../models/db.js';
 import { deliveryStore, canEditDeliveryTask, publicDelivery } from '../utils/deliveryAuth.js';
 import { computeDelivery, projectDeliveryItems, defaultDeliveryRecord, DELIVERY_LEVELS, EVIDENCE_KIND_NAMES, requiredEvidenceKind, confirmBlockReason, managingRole, moneyAccess, reviewingRole, taskStatusWindow, taskStatusWindowMessage, levelChangeBlockReason } from '../../../frontend/src/utils/deliveryMetrics.js';
 import { isTaskOverdue } from '../../../frontend/src/utils/date.js';
@@ -29,8 +29,20 @@ const STATUS_FIELDS = ['level', 'kind', 'dueAt', 'sentAt', 'recipient', 'submiss
 const sameField = (left, right) => typeof left === 'boolean' || typeof right === 'boolean' ? Boolean(left) === Boolean(right) : String(left ?? '') === String(right ?? '');
 const fileRoot = () => path.join(path.dirname(path.resolve(process.env.APS_DB_PATH || path.join(process.env.LOCALAPPDATA || process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'APS Project Manager', 'db.json'))), 'delivery-files');
 
+/**
+ * Bản riêng của dữ liệu cho một dự án: sao chép mọi thứ trừ dữ liệu Tiến độ của các dự án KHÁC
+ * (phần nặng nhất — nhật ký, lịch sử). Các thao tác ở đây chỉ đụng dự án đang mở nên phần dùng chung không bị sửa.
+ */
+function projectCopy(live, projectId) {
+  const { delivery = {}, ...rest } = live;
+  const { projects = {}, ...deliveryRest } = delivery;
+  const db = structuredClone(rest);
+  db.delivery = { ...structuredClone(deliveryRest), projects: { ...projects } };
+  if (projects[projectId]) db.delivery.projects[projectId] = structuredClone(projects[projectId]);
+  return db;
+}
 function context(req) {
-  const db = structuredClone(readDb());
+  const db = projectCopy(readDbView(), req.params.projectId);
   assert((db.projects || []).some(project => project.id === req.params.projectId), 'Dự án không tồn tại.');
   const store = deliveryStore(db);
   const data = { ...emptyDeliveryProject(), ...store.projects[req.params.projectId] };
@@ -378,7 +390,7 @@ export function downloadDeliveryEvidence(req, res) {
 }
 
 export function deliveryTemplates(req, res) {
-  const db = structuredClone(readDb()); const store = deliveryStore(db);
+  const db = readDb(); const store = deliveryStore(db);
   if (req.method === 'GET') return res.json({ success: true, data: store.templates.map(({ items, ...template }) => ({ ...template, count: items.length })) });
   try {
     assert(managingRole(req.deliveryUser.role), 'Chỉ quản lý được lưu mẫu dự án.');
