@@ -1,4 +1,4 @@
-import { readDb, writeDb } from '../models/db.js';
+import { readDb, readDbWithoutDelivery, writeDb } from '../models/db.js';
 import { purgeEmployeeData } from '../utils/deletionCleanup.js';
 import { nextEmployeeCode } from '../utils/employeeCodes.js';
 import { recordAppAttendance } from '../utils/appAttendance.js';
@@ -277,7 +277,7 @@ function closeExpiredShifts(db, now = new Date()) {
 
 // Lấy danh sách toàn bộ nhân sự kèm số task đang phụ trách
 export function getEmployees(req, res) {
-  const db = readDb();
+  const db = readDbWithoutDelivery();
   const { autoCheckedOutIds, taskSessionsSyncedIds } = closeExpiredShifts(db);
   const tasks = db.tasks || [];
   const ganttItems = db.ganttItems || [];

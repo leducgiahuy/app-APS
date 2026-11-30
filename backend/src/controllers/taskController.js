@@ -1,4 +1,4 @@
-import { readDb, writeDb } from '../models/db.js';
+import { readDb, readDbView, writeDb } from '../models/db.js';
 import { compareWbs, reconnectGanttDependencies } from './projectController.js';
 import { normalizeAssignmentSchedules } from '../../../frontend/src/utils/assignmentCalendar.js';
 import { localDateKey } from '../utils/shift.js';
@@ -21,7 +21,7 @@ const hasStoredAssignmentState = task => Boolean(task && (
 
 // Lấy danh sách nhiệm vụ và tăng ca
 export function getTasks(req, res) {
-  const db = readDb();
+  const db = readDbView();
   return res.json({
     success: true,
     data: {

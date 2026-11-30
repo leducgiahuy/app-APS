@@ -1,4 +1,4 @@
-import { readDb } from '../models/db.js';
+import { readDbView } from '../models/db.js';
 
 /**
  * Controller Thống Kê & Báo Cáo Hiệu Suất (Dashboard & Analytics)
@@ -7,7 +7,7 @@ import { readDb } from '../models/db.js';
  */
 
 export function getStats(req, res) {
-  const db = readDb();
+  const db = readDbView();
   const employees = db.employees || [];
   const tasks = db.tasks || [];
   const overtimes = db.overtimes || [];

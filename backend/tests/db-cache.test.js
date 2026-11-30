@@ -19,7 +19,7 @@ fs.writeFileSync(process.env.APS_DB_PATH, JSON.stringify({
   } } },
 }));
 
-const { readDb, readDbView, writeDb } = await import('../src/models/db.js');
+const { readDb, readDbView, readDbWithoutDelivery, writeDb } = await import('../src/models/db.js');
 
 test('nạp dữ liệu: nhật ký / lịch sử Tiến độ cũ được thu gọn và ghi lại', () => {
   const data = readDbView().delivery.projects.p1;
@@ -43,6 +43,14 @@ test('writeDb cập nhật bộ nhớ; người gọi sửa tiếp đối tượ
   assert.equal(writeDb(db), true);
   db.projects[0].name = 'Sửa sau khi lưu';
   assert.equal(readDbView().projects[0].name, 'Tên mới');
+});
+
+test('readDbWithoutDelivery: sửa nhân sự / task là bản riêng; phần Tiến độ dùng chung nhưng xóa dự án không ảnh hưởng', () => {
+  const copy = readDbWithoutDelivery();
+  copy.projects[0].name = 'Chưa lưu';
+  delete copy.delivery.projects.p1;
+  assert.equal(readDbView().projects[0].name, 'Tên mới');
+  assert.ok(readDbView().delivery.projects.p1);
 });
 
 test('file bị thay từ bên ngoài (đồng bộ / khôi phục) thì đọc lại', () => {

@@ -1,6 +1,6 @@
 import { positionKey,employeePosition } from '../../../frontend/src/utils/workforceForecast.js';
 import { calculateAssignmentHours } from '../../../frontend/src/utils/ganttEffort.js';
-import { readDb, writeDb } from '../models/db.js';
+import { readDb, readDbView, readDbWithoutDelivery, writeDb } from '../models/db.js';
 import { purgeProjectData } from '../utils/deletionCleanup.js';
 import { assignmentWorkingDates, normalizeAssignmentSchedules } from '../../../frontend/src/utils/assignmentCalendar.js';
 import { rescheduleGanttRange } from '../utils/ganttReschedule.js';
@@ -69,7 +69,7 @@ export { parseWbsCode, compareWbs };
 
 // Lấy danh sách dự án
 export function getProjects(req, res) {
-  const db = readDb();
+  const db = readDbView();
   return res.json({
     success: true,
     data: db.projects || []
@@ -250,7 +250,7 @@ export function normalizeGanttGroupHierarchy(ganttItems, tasks = []) {
 }
 
 export function getGanttItems(req, res) {
-  const db = readDb();
+  const db = readDbWithoutDelivery();
   if (normalizeGanttGroupHierarchy(db.ganttItems || [], db.tasks || [])) writeDb(db);
   const approvedOvertimes = (db.overtimes || []).filter(overtime => !overtime.status || overtime.status === 'approved');
   const data = (db.ganttItems || []).map(item => {

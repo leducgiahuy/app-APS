@@ -51,6 +51,17 @@ export function readDb() {
   return structuredClone(readDbView());
 }
 
+/**
+ * Bản riêng của dữ liệu TRỪ phần Tiến độ (delivery — phần lớn nhất: hồ sơ, nhật ký, lịch sử của mọi dự án).
+ * Dùng cho các trang hỏi thường xuyên chỉ sửa nhân sự / task / Gantt. Không được sửa bên trong db.delivery.
+ */
+export function readDbWithoutDelivery() {
+  const { delivery, ...rest } = readDbView();
+  const copy = structuredClone(rest);
+  if (delivery) copy.delivery = { ...delivery, projects: { ...delivery.projects } };
+  return copy;
+}
+
 // Đọc dữ liệu từ file db.json (có cache bộ nhớ & dự phòng seed.json an toàn)
 function loadDb() {
   try {

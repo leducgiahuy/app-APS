@@ -55,8 +55,9 @@ async function harness() {
     overtimes: [{ id: 'o', taskId: 't', employeeId: 'e', date: '2026-10-09', hours: 2, status: 'approved' }]
   };
   const context = vm.createContext({ Date: Clock, Intl });
-  const dbModule = new vm.SyntheticModule(['readDb', 'writeDb'], function () {
+  const dbModule = new vm.SyntheticModule(['readDb', 'readDbWithoutDelivery', 'writeDb'], function () {
     this.setExport('readDb', () => db);
+    this.setExport('readDbWithoutDelivery', () => db);
     this.setExport('writeDb', () => true);
   }, { context });
   const rules = new vm.SourceTextModule(await readFile(new URL('../src/utils/shift.js', import.meta.url), 'utf8'), { context });
