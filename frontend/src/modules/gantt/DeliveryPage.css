@@ -343,6 +343,8 @@
 @media (prefers-reduced-motion: reduce) { .delivery-actual-running i { animation:none; } }
 /* Quá hạn: chữ và chấm đỏ thay cho xanh (đúng hạn / sớm giữ màu cũ). */
 .delivery-actual-running.is-overdue, .delivery-actual-overdue { color:#c62828; font-weight:700; }
+/* Tạm tính: gồm giờ đang chờ duyệt (chưa phải số chính thức). */
+.delivery-tentative, .delivery-work-variance[data-tentative] { font-style:italic; text-decoration:underline dashed; text-underline-offset:3px; text-decoration-thickness:1px; cursor:help; }
 .delivery-actual-running.is-overdue i { background:#e53935; animation-name:delivery-overdue-pulse; }
 @keyframes delivery-overdue-pulse { 0% { box-shadow:0 0 0 0 rgba(229,57,53,.55); } 70% { box-shadow:0 0 0 6px rgba(229,57,53,0); } 100% { box-shadow:0 0 0 0 rgba(229,57,53,0); } }
 .delivery-work-variance { white-space:nowrap; }

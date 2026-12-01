@@ -64,8 +64,12 @@ export default function DeliveryRow({ item, columns, height, depth = 0, record, 
   record = record || defaultDeliveryRecord(item);
   // Số công lấy thẳng từ computeDelivery (công thức G1); nhóm / dự án = tổng các task (groupMetrics ở GanttPage).
   const remainingWork = metric?.remainingWork;
-  const varianceWork = metric?.varianceWork;
-  const variancePercent = metric?.variancePercent;
+  // Tạm tính (01/12/2026): có giờ đang chờ duyệt thì Thực tế / Dự báo / Chênh hiện số gồm cả giờ đó (in nghiêng),
+  // số chính thức (chỉ giờ đã duyệt — dùng cho sản lượng, chốt tháng) xem khi rê chuột.
+  const pending = Number(metric?.pendingWork) > 0.001 && metric?.tentative ? metric.tentative : null;
+  const tentativeTitle = official => `Tạm tính: gồm ${work(metric.pendingWork)} công (${number(metric.pendingWork * 8)}h) đang chờ duyệt. Chính thức (chỉ giờ đã duyệt): ${official}.`;
+  const varianceWork = pending ? pending.varianceWork : metric?.varianceWork;
+  const variancePercent = pending ? pending.variancePercent : metric?.variancePercent;
   // Ô Thực tế: đỏ khi quá hạn (chưa xong mà qua ngày kết thúc) hoặc Thực tế > Dự toán; vàng khi đã dùng ≥ 80% Dự toán mà chưa nộp (cảnh báo sớm G1).
   const todayDate = new Date();
   const today = `${todayDate.getFullYear()}-${String(todayDate.getMonth() + 1).padStart(2, '0')}-${String(todayDate.getDate()).padStart(2, '0')}`;
@@ -88,14 +92,14 @@ export default function DeliveryRow({ item, columns, height, depth = 0, record, 
       if (['startDate', 'endDate'].includes(column.key)) content = item[column.key]?.split('-').reverse().join('/') || '—';
       if (column.key === 'days') { const days = workingDaysInRange(item.startDate, item.endDate, item.workCalendar); content = days == null ? (item.days ?? '—') : <span title={`${days} ngày làm (bỏ Chủ nhật / lễ, thứ 7 = 0,5) · ${datesInRange(item.startDate, item.endDate).length} ngày lịch`}>{number(days)}</span>; }
       // Dự báo khi xong theo mức G1 (máy tự tính); nhóm / dự án = tổng các task. Dự báo = Thực tế + Còn lại.
-      if (column.key === 'duration') content = work(metric?.forecastWork);
+      if (column.key === 'duration') content = pending ? <span className="delivery-tentative" title={tentativeTitle(`${work(metric.forecastWork)} công`)}>{work(pending.forecastWork)}</span> : work(metric?.forecastWork);
       if (column.key === 'weight') content = metric?.displayWeightPercent != null ? `${number(metric.displayWeightPercent)}%` : metric?.weight == null ? '—' : `${number(metric.weight * 100)}%`;
       // Thực tế = công đã làm, hiện ở mọi dòng (cả task đang làm): Thực tế + Còn lại = Dự báo.
       if (column.key === 'actualWork') {
         // Thực tế (G1) = Σ giờ phiếu giờ đã duyệt ÷ 8.
         const actual = metric?.actualWork ?? 0;
         const hint = taskOverdue ? (metric?.alert?.overBudget ? 'Cảnh báo: Thực tế đã vượt Dự toán mà việc chưa xong' : 'Quá hạn') : nearBudget ? 'Cảnh báo sớm: đã dùng ≥ 80% Dự toán mà chưa nộp' : 'Σ giờ phiếu giờ đã duyệt ÷ 8';
-        content = !metric ? '' : taskOverdue ? <span className="delivery-actual-overdue" title={hint}>{work(actual)}</span> : nearBudget ? <span className="delivery-actual-near" title={hint}>{work(actual)}</span> : <span title={group ? undefined : hint}>{work(actual)}</span>;
+        content = !metric ? '' : pending ? <span className={`delivery-tentative ${taskOverdue ? 'delivery-actual-overdue' : nearBudget ? 'delivery-actual-near' : ''}`} title={tentativeTitle(`${work(actual)} công`)}>{work(pending.actualWork)}</span> : taskOverdue ? <span className="delivery-actual-overdue" title={hint}>{work(actual)}</span> : nearBudget ? <span className="delivery-actual-near" title={hint}>{work(actual)}</span> : <span title={group ? undefined : hint}>{work(actual)}</span>;
       }
       if (column.key === 'remainingWork') content = work(remainingWork);
       if (column.key === 'varianceWork') {
@@ -103,7 +107,7 @@ export default function DeliveryRow({ item, columns, height, depth = 0, record, 
         const tone = varianceTone(varianceWork, variancePercent);
         const reason = String(record?.varianceReason || '').trim();
         const needReason = !group && tone === 'danger';
-        content = varianceWork == null ? '—' : <span className="delivery-variance-cell"><span className={`delivery-work-variance ${tone}`} title={`Chênh = Dự báo − Dự toán${reason ? ` · Lý do: ${reason}` : ''}`}>{varianceWork > 0 ? '+' : ''}{work(varianceWork)}{variancePercent != null && Math.abs(varianceWork) >= 0.05 ? ` (${variancePercent > 0 ? '+' : ''}${number(variancePercent)}%)` : ''}</span>{needReason && (reason
+        content = varianceWork == null ? '—' : <span className="delivery-variance-cell"><span className={`delivery-work-variance ${tone}`} title={`${pending ? tentativeTitle(`chênh ${work(metric.varianceWork)} công`) + ' ' : ''}Chênh = Dự báo − Dự toán${reason ? ` · Lý do: ${reason}` : ''}`} data-tentative={pending ? 'true' : undefined}>{varianceWork > 0 ? '+' : ''}{work(varianceWork)}{variancePercent != null && Math.abs(varianceWork) >= 0.05 ? ` (${variancePercent > 0 ? '+' : ''}${number(variancePercent)}%)` : ''}</span>{needReason && (reason
           ? <small className="delivery-variance-reason" title={`Lý do chênh đỏ: ${reason}`}>{reason}</small>
           : onVarianceReason ? <button type="button" className="delivery-variance-reason missing" onClick={event => { event.stopPropagation(); onVarianceReason(); }}>Chọn lý do</button> : <small className="delivery-variance-reason missing">Chưa có lý do</small>)}</span>;
       }

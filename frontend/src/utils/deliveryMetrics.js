@@ -275,6 +275,14 @@ export function computeDelivery(db, projectId, data = {}, now = new Date()) {
     const level = specLevel(record, { completed, actualWork });
     const forecast = outside ? actualWork : forecastWork(budgetedWork, actualWork, level);
     const comparison = workComparison(budgetedWork, actualWork, level, forecast);
+    // Tạm tính (người dùng chọn 01/12/2026): bảng hiện thêm giờ ĐANG CHỜ DUYỆT để thấy số ngay khi task bắt đầu.
+    // Chỉ để hiển thị — sản lượng, chi phí, chốt tháng, cảnh báo vẫn chỉ dùng giờ đã duyệt (số chính thức ở trên).
+    const pendingWorkHours = timesheets.filter(entry => entry.taskId === item.id && ['pending', 'submitted'].includes(entry.status)).reduce((sum, entry) => sum + (Number(entry.hours) || 0), 0);
+    const pendingWork = pendingWorkHours / 8;
+    const tentativeActualWork = actualWork + pendingWork;
+    const tentativeLevel = specLevel(record, { completed, actualWork: tentativeActualWork });
+    const tentativeComparison = workComparison(budgetedWork, tentativeActualWork, tentativeLevel, outside ? tentativeActualWork : forecastWork(budgetedWork, tentativeActualWork, tentativeLevel));
+    const tentative = { actualWork: tentativeActualWork, forecastWork: tentativeComparison.forecastWork, varianceWork: tentativeComparison.varianceWork, variancePercent: tentativeComparison.variancePercent };
     const recognized = recognizedLevel(record);
     const earned = planned * recognized / 100;
     const weight = record.freeRework ? 0 : Number.isFinite(Number(data.lockedWeights?.[item.id])) && data.lockedWeights?.[item.id] != null ? Number(data.lockedWeights[item.id]) : data.settings?.contractLocked ? 0 : totalPlanned ? planned / totalPlanned : 0;
@@ -287,7 +295,7 @@ export function computeDelivery(db, projectId, data = {}, now = new Date()) {
     const early = overBudget || nearBudget || submission.overdue;
     const alert = { ...submission, overBudget, nearBudget, early, warning: submission.warning || early };
     const varianceRed = varianceTone(comparison.varianceWork, comparison.variancePercent) === 'danger';
-    return [item.id, { planned, actual: actualHours / 8, actualHours, completedActual, completedActualHours, actualWork, actualWorkHours, completedCount: completed ? 1 : 0, ...comparison, level, levelWork: budgetedWork * level / 100, planWork: budgetedWork * elapsedShare(item.startDate, item.endDate, todayKey), varianceRed, varianceReasonMissing: varianceRed && !String(record.varianceReason || '').trim(), recognized, earned, weight, output, laborCost, alert, assignments: (item.assignees || []).map(assignment => ({ ...assignment, plannedHours: calculateAssignmentHours(item, assignment) })) }];
+    return [item.id, { planned, actual: actualHours / 8, actualHours, completedActual, completedActualHours, actualWork, actualWorkHours, completedCount: completed ? 1 : 0, ...comparison, pendingWork, pendingWorkHours, tentative, level, levelWork: budgetedWork * level / 100, planWork: budgetedWork * elapsedShare(item.startDate, item.endDate, todayKey), varianceRed, varianceReasonMissing: varianceRed && !String(record.varianceReason || '').trim(), recognized, earned, weight, output, laborCost, alert, assignments: (item.assignees || []).map(assignment => ({ ...assignment, plannedHours: calculateAssignmentHours(item, assignment) })) }];
   }));
   const totalEarned = Object.values(taskMetrics).reduce((sum, item) => sum + item.earned, 0);
   const totalActual = Object.values(taskMetrics).reduce((sum, item) => sum + item.actual, 0);
