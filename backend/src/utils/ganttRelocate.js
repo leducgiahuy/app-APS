@@ -3,7 +3,8 @@ import { cleanWbsCode, itemWbsCode, spanParentDates, stripGroupCode } from '../.
 /**
  * Kéo thả một task sang mục khác / vào giữa hai task (người dùng chốt 25/11/2026) — một nguồn duy nhất, gọi qua
  * PATCH /api/gantt/:id/relocate { groupId, beforeId }.
- * - Chỉ task cấp mục (không phải task con); task con đi theo task cha.
+ * - Task cấp mục đổi mục / vị trí (task con đi theo task cha). Task con chỉ đổi chỗ trong cùng task cha
+ *   (beforeId: task con đứng ngay sau chỗ thả), rồi đánh số lại liền (A3.1.1, A3.1.2…).
  * - groupId: mục nhận task; beforeId: task (cấp mục) đứng ngay sau chỗ thả, bỏ trống = cuối mục.
  * - Nối FS: chỗ cũ — task đứng sau nối thẳng với task đứng trước (bỏ qua task đã kéo đi);
  *   chỗ mới — task kéo vào tự nối từ task đứng trước theo thứ tự, task đứng sau nối từ task kéo vào.
@@ -39,13 +40,78 @@ export function renumberGroup(db, group, projectId) {
   renames.forEach(([row, next]) => setCode(db, row, next));
 }
 
+/** Đánh số lại task con của một task theo thứ tự trong danh sách (A3.1.1, A3.1.2…); cháu đổi theo tiền tố. */
+export function renumberTaskChildren(db, parent, projectId) {
+  const base = cleanWbsCode(parent?.code);
+  if (!base) return;
+  const items = db.ganttItems.filter(item => projectIdOf(db, item) === projectId);
+  const childrenOf = row => items.filter(item => !item.isGroup && item.parentTaskId === row.id);
+  const renames = [];
+  const seen = new Set();
+  const collect = (row, next) => {
+    if (seen.has(row)) return;
+    seen.add(row);
+    const old = cleanWbsCode(row.code);
+    if (old !== next) renames.push([row, next]);
+    for (const child of childrenOf(row)) {
+      const childCode = cleanWbsCode(child.code);
+      collect(child, old && childCode.startsWith(`${old}.`) ? next + childCode.slice(old.length) : childCode);
+    }
+  };
+  seen.add(parent);
+  childrenOf(parent).forEach((child, index) => collect(child, `${base}.${index + 1}`));
+  renames.forEach(([row, next]) => setCode(db, row, next));
+}
+
+/** Kéo task con đổi chỗ giữa các task con cùng task cha (không đổi task cha); đánh số lại, nối lại FS, giữ ngày. */
+function relocateChildTask(db, item, beforeId) {
+  const items = db.ganttItems;
+  const byId = new Map(items.map(row => [row.id, row]));
+  const projectId = projectIdOf(db, item);
+  const parent = byId.get(item.parentTaskId);
+  if (!parent) return 'Không tìm thấy task cha.';
+  const before = beforeId ? byId.get(beforeId) : null;
+  if (beforeId && (!before || before.isGroup || before.parentTaskId !== parent.id)) return 'Task con chỉ đổi chỗ trong cùng task cha.';
+  if (before === item) return '';
+  const siblingsOf = () => items.filter(row => !row.isGroup && row.parentTaskId === parent.id);
+  const targetSiblings = siblingsOf().filter(row => row !== item);
+  const insertAt = before ? targetSiblings.indexOf(before) : targetSiblings.length;
+  if (siblingsOf().indexOf(item) === insertAt) return '';
+  const previous = insertAt > 0 ? targetSiblings[insertAt - 1] : null;
+
+  // Nối FS như task cấp mục: chỗ cũ nối thẳng qua, task kéo vào tự nối theo thứ tự, task đứng sau nối từ task kéo vào.
+  const predecessors = (Array.isArray(item.dependencies) ? item.dependencies : []).filter(id => id !== item.id);
+  for (const row of items) {
+    if (row === item || row.isGroup || projectIdOf(db, row) !== projectId) continue;
+    const deps = Array.isArray(row.dependencies) ? row.dependencies : [];
+    if (deps.includes(item.id)) {
+      row.dependencies = [...new Set([...deps.filter(id => id !== item.id), ...predecessors.filter(id => id !== row.id)])];
+      if (Array.isArray(row.manualDependencies)) row.manualDependencies = row.manualDependencies.filter(id => id !== item.id);
+    }
+    if (Array.isArray(row.suppressedDependencies) && row.suppressedDependencies.includes(item.id)) row.suppressedDependencies = row.suppressedDependencies.filter(id => id !== item.id);
+  }
+  item.dependencies = [];
+  item.manualDependencies = [];
+  item.suppressedDependencies = [];
+  if (before && previous && Array.isArray(before.dependencies) && before.dependencies.includes(previous.id)) {
+    before.dependencies = [...new Set(before.dependencies.map(id => id === previous.id ? item.id : id))];
+    if (Array.isArray(before.manualDependencies)) before.manualDependencies = [...new Set(before.manualDependencies.map(id => id === previous.id ? item.id : id))];
+  }
+
+  items.splice(items.indexOf(item), 1);
+  const anchor = before || targetSiblings.at(-1);
+  items.splice(items.indexOf(anchor) + (before ? 0 : 1), 0, item);
+  renumberTaskChildren(db, parent, projectId);
+  return '';
+}
+
 export function relocateGanttTask(db, itemId, { groupId, beforeId = '' } = {}) {
   const items = db.ganttItems || [];
   const byId = new Map(items.map(item => [item.id, item]));
   const item = byId.get(itemId);
   if (!item) return 'Không tìm thấy task.';
   if (item.isGroup) return 'Chỉ kéo được task, không kéo mục công việc.';
-  if (item.parentTaskId) return 'Task con đi theo task cha — hãy kéo task cha.';
+  if (item.parentTaskId) return groupId && groupId !== item.parentGroupId ? 'Task con chỉ đổi chỗ trong cùng task cha — muốn chuyển mục hãy kéo task cha.' : relocateChildTask(db, item, beforeId);
   const projectId = projectIdOf(db, item);
   const group = byId.get(groupId);
   if (!group?.isGroup || projectIdOf(db, group) !== projectId) return 'Chỉ thả task vào mục công việc của cùng dự án.';

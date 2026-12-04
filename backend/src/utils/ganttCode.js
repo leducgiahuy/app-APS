@@ -1,6 +1,6 @@
 import { cleanWbsCode, compareWbsCodes, itemWbsCode, stripGroupCode, wbsLevel } from '../../../frontend/src/utils/wbsStructure.js';
 
-import { renumberGroup } from './ganttRelocate.js';
+import { renumberGroup, renumberTaskChildren } from './ganttRelocate.js';
 
 export { itemWbsCode, stripGroupCode };
 
@@ -71,7 +71,10 @@ export function applyWbsCodeChange(db, item, rawCode) {
   // Task cấp mục (không phải task con): sau khi đổi, cả mục được đánh số lại liền (C.1, C.2…), nên trùng STT với task
   // cấp mục khác nghĩa là "chèn vào vị trí đó" — task đang mang số đó lùi xuống sau.
   const topTask = !item.isGroup && !item.parentTaskId;
-  const insertsAt = candidate => topTask && !candidate.isGroup && !candidate.parentTaskId && itemWbsCode(candidate) === code;
+  // Task con cũng vậy: trùng STT với task con khác = chèn vào vị trí đó, rồi cả nhóm task con đánh số lại liền.
+  const oldParentTaskId = item.parentTaskId || '';
+  const insertsAt = candidate => !item.isGroup && !candidate.isGroup && itemWbsCode(candidate) === code &&
+    (topTask ? !candidate.parentTaskId : Boolean(candidate.parentTaskId));
   const others = projectItems.filter(candidate => !renamed.has(candidate) && !insertsAt(candidate));
   for (const [row, next] of renamed) {
     if (others.some(candidate => itemWbsCode(candidate) === next)) {
@@ -108,7 +111,7 @@ export function applyWbsCodeChange(db, item, rawCode) {
   const siblings = list.filter(candidate => candidate !== item && projectIdOf(db, candidate) === projectId &&
     (candidate.parentGroupId || '') === (item.parentGroupId || '') && (candidate.parentTaskId || '') === (item.parentTaskId || ''));
   list.splice(list.indexOf(item), 1);
-  const before = siblings.find(sibling => compareWbsCodes(code, itemWbsCode(sibling)) < (topTask ? 1 : 0));
+  const before = siblings.find(sibling => compareWbsCodes(code, itemWbsCode(sibling)) < (item.isGroup ? 0 : 1));
   const lastSibling = siblings.at(-1);
   const index = before ? list.indexOf(before) : lastSibling ? list.indexOf(lastSibling) + 1 : list.length;
   list.splice(index, 0, item);
@@ -118,5 +121,8 @@ export function applyWbsCodeChange(db, item, rawCode) {
     const groupIds = [...new Set([item.parentGroupId || '', oldGroupId].filter(Boolean))];
     for (const groupId of groupIds) { const group = byId.get(groupId); if (group?.isGroup) renumberGroup(db, group, projectId); }
   }
+  if (!item.isGroup && item.parentTaskId) {
+    for (const parentId of new Set([item.parentTaskId, oldParentTaskId].filter(Boolean))) { const parent = byId.get(parentId); if (parent && !parent.isGroup) renumberTaskChildren(db, parent, projectId); }
+  } else if (!item.isGroup && oldParentTaskId) { const parent = byId.get(oldParentTaskId); if (parent) renumberTaskChildren(db, parent, projectId); }
   return '';
 }

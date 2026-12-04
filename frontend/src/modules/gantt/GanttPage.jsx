@@ -1897,7 +1897,8 @@ export default function GanttPage() {
   const [dropHint, setDropHint] = useState(null);
   const dragTaskRef = useRef(null);
   // Kéo được: task cấp mục, và mục con (B2, A1…). Giai đoạn lớn A/B/C giữ nguyên (chữ cái gắn màu / tên giai đoạn).
-  const canDragTask = item => canManageStructure && !previewing && !item.isProjectHeader && Boolean(item.parentGroupId) && (item.isGroup || !item.parentTaskId);
+  // Task con: kéo đổi chỗ trong cùng task cha (máy chủ đánh số lại A3.1.1, A3.1.2…).
+  const canDragTask = item => canManageStructure && !previewing && !item.isProjectHeader && (Boolean(item.parentGroupId) || (!item.isGroup && Boolean(item.parentTaskId)));
   const rowById = id => dependencyRows.find(row => row.id === id);
   const rootTaskOf = row => { let root = row; const seen = new Set(); while (root?.parentTaskId && !seen.has(root.id)) { seen.add(root.id); root = rowById(root.parentTaskId) || root; if (seen.has(root.id)) break; } return root; };
   const nextTopSibling = (root, excludeId) => {
@@ -1939,10 +1940,30 @@ export default function GanttPage() {
     if (row.isGroup && event.clientY < rect.top + rect.height / 2) return { rowId: section.id, position: 'before', groupId: section.parentGroupId, beforeId: section.id };
     return { rowId: lastVisibleRowOfSection(section).id, position: 'after', groupId: section.parentGroupId, beforeId: nextSiblingSection(section, dragged.id)?.id || '' };
   };
+  // Kéo TASK CON: chỉ thả lên các task con cùng task cha (hoặc dòng con của chúng). Nửa trên → trước; còn lại → sau cả nhánh.
+  const siblingAncestor = (row, parentId) => { let current = row; const seen = new Set(); while (current && !seen.has(current.id)) { if (current.parentTaskId === parentId) return current; seen.add(current.id); current = current.parentTaskId ? rowById(current.parentTaskId) : null; } return null; };
+  const childDropTarget = (dragged, row, event) => {
+    if (row.isGroup) return null;
+    const sibling = siblingAncestor(row, dragged.parentTaskId);
+    if (!sibling || sibling.id === dragged.id) return null;
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (row.id === sibling.id && event.clientY < rect.top + rect.height / 2) return { rowId: sibling.id, position: 'before', groupId: dragged.parentGroupId, beforeId: sibling.id };
+    const start = filteredGanttItems.findIndex(item => item.id === sibling.id);
+    let last = sibling;
+    for (let position = start + 1; position < filteredGanttItems.length; position += 1) {
+      const next = filteredGanttItems[position];
+      if (next.isGroup || next.isProjectHeader || siblingAncestor(next, sibling.id) === null) break;
+      last = next;
+    }
+    const siblings = dependencyRows.filter(item => !item.isGroup && item.parentTaskId === dragged.parentTaskId && item.id !== dragged.id);
+    const nextSibling = siblings[siblings.findIndex(item => item.id === sibling.id) + 1];
+    return { rowId: last.id, position: 'after', groupId: dragged.parentGroupId, beforeId: nextSibling?.id || '' };
+  };
   const dropTargetFor = (row, event) => {
     const dragged = rowById(dragTaskRef.current);
     if (!dragged || row.isProjectHeader || projectIdForItem(row) !== projectIdForItem(dragged)) return null;
     if (dragged.isGroup) return sectionDropTarget(dragged, row, event);
+    if (dragged.parentTaskId) return childDropTarget(dragged, row, event);
     if (row.isGroup) return { rowId: row.id, position: 'into', groupId: row.id, beforeId: '' };
     const root = rootTaskOf(row);
     if (!root || root.id === dragged.id || !root.parentGroupId) return null;
