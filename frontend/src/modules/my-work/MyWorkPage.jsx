@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, BriefcaseBusiness, CalendarClock, Eye, Inbox, RefreshCw } from 'lucide-react';
+import { ArrowRight, BriefcaseBusiness, CalendarClock, ChevronDown, ChevronRight, Eye, Inbox, RefreshCw } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { getCurrentUser } from '../auth/authSession';
 import { deliveryApi } from '../gantt/deliveryApi';
@@ -29,6 +29,8 @@ export default function MyWorkPage() {
   // Ma trận: X ở "Việc của tôi" = chỉ xem; nút "Làm" (chọn việc, vào ca) thành "Mở" chỉ để xem chi tiết.
   const myWorkEditable = useCanEdit('work-hub.my-work');
   const [filter, setFilter] = useState('all');
+  const [projectFilter, setProjectFilter] = useState('all');
+  const [collapsed, setCollapsed] = useState(() => new Set());
   const [user] = useState(() => getCurrentUser());
   const myEmployee = useMemo(() => resolveEmployee(user, employees), [user, employees]);
   const todayKey = localDateKey(currentTime);
@@ -59,7 +61,7 @@ export default function MyWorkPage() {
         type: 'workflow',
         title,
         projectId: notification.projectId || '',
-        projectName: projects.find(project => project.id === notification.projectId)?.name || 'Toàn công ty',
+        projectName: projects.find(project => project.id === notification.projectId)?.name || 'Việc chung / chưa gắn dự án',
         dueAt: String(notification.at || '').slice(0, 10),
         bucket,
         dueLabel: bucket === 'urgent' ? 'Cần xử lý ngay' : bucket === 'upcoming' ? 'Sắp đến hạn' : 'Theo dõi',
@@ -72,8 +74,38 @@ export default function MyWorkPage() {
       return rank[left.bucket] - rank[right.bucket] || compareMyWorkItems(left, right);
     });
   }, [workflow.notifications, taskItems, projects]);
-  const summary = useMemo(() => myWorkSummary(items), [items]);
-  const visibleItems = filter === 'all' ? items : items.filter(item => item.bucket === filter);
+  // Nhóm theo dự án: việc không gắn dự án vào nhóm "Việc chung / chưa gắn dự án".
+  const projectKey = item => item.projectId || 'company';
+  const projectOptions = useMemo(() => {
+    const map = new Map();
+    items.forEach(item => {
+      const key = projectKey(item);
+      if (!map.has(key)) map.set(key, { key, name: item.projectName || 'Việc chung / chưa gắn dự án', count: 0 });
+      map.get(key).count += 1;
+    });
+    return [...map.values()].sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+  }, [items]);
+  const projectItems = projectFilter === 'all' ? items : items.filter(item => projectKey(item) === projectFilter);
+  const summary = useMemo(() => myWorkSummary(projectItems), [projectItems]);
+  const visibleItems = filter === 'all' ? projectItems : projectItems.filter(item => item.bucket === filter);
+  // Thứ tự nhóm: nhiều việc quá hạn trước, rồi nhiều việc sắp đến hạn, rồi theo tên. Trong nhóm giữ thứ tự hạn.
+  const groups = useMemo(() => {
+    const map = new Map();
+    visibleItems.forEach(item => {
+      const key = projectKey(item);
+      if (!map.has(key)) map.set(key, { key, name: item.projectName || 'Việc chung / chưa gắn dự án', items: [], urgent: 0, upcoming: 0 });
+      const group = map.get(key);
+      group.items.push(item);
+      if (item.bucket === 'urgent') group.urgent += 1;
+      if (item.bucket === 'upcoming') group.upcoming += 1;
+    });
+    return [...map.values()].sort((a, b) => b.urgent - a.urgent || b.upcoming - a.upcoming || a.name.localeCompare(b.name, 'vi'));
+  }, [visibleItems]);
+  const toggleGroup = key => setCollapsed(current => {
+    const next = new Set(current);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    return next;
+  });
 
   const openItem = async (item) => {
     if (item.type === 'workflow') {
@@ -146,6 +178,32 @@ export default function MyWorkPage() {
     if (await setActiveTask(worker.id, task.id, worker.shiftType || 'regular')) openTaskDetail();
   };
 
+  const renderRow = item => {
+    const isCurrent = item.type === 'task' && myEmployee?.activeTaskId === item.recordId && myEmployee.isOnSite && !myEmployee.isOnBreak;
+    // Chưa tới ngày bắt đầu (của chính mình nếu được giao, nếu không thì của task): ẩn nút Làm.
+    const task = item.type === 'task' ? tasks.find(record => record.id === item.recordId) : null;
+    const startKey = task && myEmployee && isTaskAssignedTo(task, myEmployee) ? assignmentStartFor(task, myEmployee) : item.startDate || '';
+    const notStarted = item.type === 'task' && startKey && todayKey < startKey;
+    return (
+      <div className="my-work-row" role="row" key={item.id}>
+        <span role="cell"><span className={`my-work-due ${item.bucket}`}>{item.dueLabel}</span></span>
+        <span role="cell" className={`my-work-title ${item.readAt ? 'is-read' : ''}`}>
+          <BriefcaseBusiness size={15} />{item.title}
+          {item.delivery && (
+            <span className={`my-work-status level-${item.delivery.level}`} title="Trạng thái theo trang Dự án">
+              {item.delivery.level}% · {item.delivery.label}{item.delivery.awaitingConfirmation ? ' · chờ xác nhận' : ''}
+            </span>
+          )}
+          {isCurrent && <span className="my-work-status is-current">Đang tính giờ</span>}
+        </span>
+        <span role="cell" className="my-work-project">{item.projectName}</span>
+        <span role="cell">{notStarted
+          ? <span className="my-work-not-started" title={`Task bắt đầu từ ${formatDateVi(startKey)}`}>Bắt đầu {startKey.slice(8, 10)}/{startKey.slice(5, 7)}</span>
+          : <button type="button" className="my-work-action" onClick={() => openItem(item)}>{isCurrent || item.type === 'workflow' || !myWorkEditable ? 'Mở' : 'Làm'} <ArrowRight size={14} /></button>}</span>
+      </div>
+    );
+  };
+
   return (
     <div className="my-work-page">
       <section className="my-work-summary" aria-label="Tổng hợp việc của tôi">
@@ -171,33 +229,27 @@ export default function MyWorkPage() {
                 <RefreshCw className={loading ? 'is-spinning' : ''} size={16} />
                 Tải lại
               </button>
+              <select value={projectFilter} onChange={event => setProjectFilter(event.target.value)} aria-label="Lọc việc theo dự án" className="my-work-project-filter">
+                <option value="all">Dự án</option>
+                {projectOptions.map(option => <option key={option.key} value={option.key}>{option.name} ({option.count})</option>)}
+              </select>
               <select value={filter} onChange={event => setFilter(event.target.value)} aria-label="Lọc việc theo hạn">
                 {FILTERS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
               </select>
             </span>
           </div>
-          {visibleItems.map(item => {
-            const isCurrent = item.type === 'task' && myEmployee?.activeTaskId === item.recordId && myEmployee.isOnSite && !myEmployee.isOnBreak;
-            // Chưa tới ngày bắt đầu (của chính mình nếu được giao, nếu không thì của task): ẩn nút Làm.
-            const task = item.type === 'task' ? tasks.find(record => record.id === item.recordId) : null;
-            const startKey = task && myEmployee && isTaskAssignedTo(task, myEmployee) ? assignmentStartFor(task, myEmployee) : item.startDate || '';
-            const notStarted = item.type === 'task' && startKey && todayKey < startKey;
+          {groups.map(group => {
+            const isCollapsed = collapsed.has(group.key);
             return (
-              <div className="my-work-row" role="row" key={item.id}>
-                <span role="cell"><span className={`my-work-due ${item.bucket}`}>{item.dueLabel}</span></span>
-                <span role="cell" className={`my-work-title ${item.readAt ? 'is-read' : ''}`}>
-                  <BriefcaseBusiness size={15} />{item.title}
-                  {item.delivery && (
-                    <span className={`my-work-status level-${item.delivery.level}`} title="Trạng thái theo trang Dự án">
-                      {item.delivery.level}% · {item.delivery.label}{item.delivery.awaitingConfirmation ? ' · chờ xác nhận' : ''}
-                    </span>
-                  )}
-                  {isCurrent && <span className="my-work-status is-current">Đang tính giờ</span>}
-                </span>
-                <span role="cell" className="my-work-project">{item.projectName}</span>
-                <span role="cell">{notStarted
-                  ? <span className="my-work-not-started" title={`Task bắt đầu từ ${formatDateVi(startKey)}`}>Bắt đầu {startKey.slice(8, 10)}/{startKey.slice(5, 7)}</span>
-                  : <button type="button" className="my-work-action" onClick={() => openItem(item)}>{isCurrent || item.type === 'workflow' || !myWorkEditable ? 'Mở' : 'Làm'} <ArrowRight size={14} /></button>}</span>
+              <div className="my-work-group" role="rowgroup" key={group.key}>
+                <button type="button" className="my-work-group-head" onClick={() => toggleGroup(group.key)} aria-expanded={!isCollapsed}>
+                  {isCollapsed ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
+                  <strong title={group.name}>{group.name}</strong>
+                  <span className="my-work-group-count">{group.items.length} việc</span>
+                  {group.urgent > 0 && <span className="my-work-group-count urgent">{group.urgent} quá hạn / hôm nay</span>}
+                  {group.upcoming > 0 && <span className="my-work-group-count upcoming">{group.upcoming} sắp đến hạn</span>}
+                </button>
+                {!isCollapsed && group.items.map(renderRow)}
               </div>
             );
           })}
